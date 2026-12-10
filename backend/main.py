@@ -1,4 +1,5 @@
 import json
+import logging
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -11,6 +12,8 @@ from database import get_db, init_db, load_persisted_settings
 from ingestion.processor import get_progress_channel, remove_progress_channel
 from rag.engine import rag_engine
 from routers import chat, connectors, conversations, documents, settings as settings_router
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -62,19 +65,45 @@ async def websocket_ingest(websocket: WebSocket, doc_id: str):
             pass
 
 
+def _derive_title(question: str) -> str:
+    cleaned = " ".join(question.strip().split())
+    if not cleaned:
+        return "New Chat"
+    return cleaned[:57] + "..." if len(cleaned) > 60 else cleaned
+
+
 @app.websocket("/ws/chat/{conversation_id}")
 async def websocket_chat(websocket: WebSocket, conversation_id: str):
     await websocket.accept()
     try:
         while True:
             data = await websocket.receive_json()
-            question = data.get("message", "")
+            question = str(data.get("message", ""))
+            now = datetime.now(timezone.utc).isoformat()
+            user_msg_id = str(uuid.uuid4())
+            updated_title: str | None = None
 
             async with get_db() as db:
-                user_msg_id = str(uuid.uuid4())
+                cursor = await db.execute(
+                    "SELECT title FROM conversations WHERE id = ?", (conversation_id,)
+                )
+                conv = await cursor.fetchone()
+                if not conv:
+                    updated_title = _derive_title(question)
+                    await db.execute(
+                        "INSERT INTO conversations (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                        (conversation_id, updated_title, now, now),
+                    )
+                elif conv["title"] == "New Chat":
+                    updated_title = _derive_title(question)
+                    await db.execute(
+                        "UPDATE conversations SET title = ? WHERE id = ?",
+                        (updated_title, conversation_id),
+                    )
+
                 await db.execute(
                     "INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)",
-                    (user_msg_id, conversation_id, "user", question, datetime.now(timezone.utc).isoformat()),
+                    (user_msg_id, conversation_id, "user", question, now),
                 )
                 await db.commit()
 
@@ -82,23 +111,36 @@ async def websocket_chat(websocket: WebSocket, conversation_id: str):
             sources_data = []
             timings_data = None
 
-            async for event in rag_engine.stream_query(question, conversation_id=conversation_id):
-                if event["type"] == "token":
-                    full_response += event["content"]
-                    await websocket.send_json(event)
-                elif event["type"] == "status":
-                    await websocket.send_json(event)
-                elif event["type"] == "sources":
-                    sources_data = event["sources"]
-                    await websocket.send_json(event)
-                elif event["type"] == "timings":
-                    timings_data = event["timings"]
+            try:
+                async for event in rag_engine.stream_query(
+                    question,
+                    conversation_id=conversation_id,
+                    exclude_message_id=user_msg_id,
+                ):
+                    if event["type"] == "token":
+                        full_response += event["content"]
+                        await websocket.send_json(event)
+                    elif event["type"] == "status":
+                        await websocket.send_json(event)
+                    elif event["type"] == "sources":
+                        sources_data = event["sources"]
+                        await websocket.send_json(event)
+                    elif event["type"] == "timings":
+                        timings_data = event["timings"]
+            except Exception as exc:
+                logger.exception("WebSocket chat error for conversation=%s", conversation_id)
+                await websocket.send_json(
+                    {"type": "error", "content": str(exc) or "Failed to generate response"}
+                )
+                continue
 
-            await websocket.send_json({"type": "done", "timings": timings_data})
+            await websocket.send_json(
+                {"type": "done", "timings": timings_data, "title": updated_title}
+            )
 
             async with get_db() as db:
                 assistant_msg_id = str(uuid.uuid4())
-                now = datetime.now(timezone.utc).isoformat()
+                done_now = datetime.now(timezone.utc).isoformat()
                 await db.execute(
                     "INSERT INTO messages (id, conversation_id, role, content, sources, timings, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (
@@ -108,12 +150,12 @@ async def websocket_chat(websocket: WebSocket, conversation_id: str):
                         full_response,
                         json.dumps(sources_data),
                         json.dumps(timings_data) if timings_data else None,
-                        now,
+                        done_now,
                     ),
                 )
                 await db.execute(
                     "UPDATE conversations SET updated_at = ? WHERE id = ?",
-                    (now, conversation_id),
+                    (done_now, conversation_id),
                 )
                 await db.commit()
 

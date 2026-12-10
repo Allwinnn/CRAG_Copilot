@@ -1,13 +1,21 @@
-import uuid
 import asyncio
-import aiosqlite
+import uuid
 from langchain_core.documents import Document
+from database import get_db
 from rag.chunking import chunk_documents
 from vectorstore.chroma import get_vectorstore, reset_vectorstore_cache
-from database import DB_PATH
 
-# Progress channels for WebSocket streaming
+# Progress channels for WebSocket streaming (single-worker in-memory; swap for Redis pub/sub in multi-worker prod)
 _progress_channels: dict[str, asyncio.Queue] = {}
+# Keep strong references to background tasks so they are not garbage-collected mid-flight
+_background_tasks: set[asyncio.Task] = set()
+
+
+def spawn_background_task(coro) -> asyncio.Task:
+    task = asyncio.create_task(coro)
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+    return task
 
 
 def get_progress_channel(doc_id: str) -> asyncio.Queue:
@@ -40,7 +48,7 @@ def process_documents(docs: list[Document], doc_id: str) -> int:
 async def _update_doc(doc_id: str, **fields):
     sets = ", ".join(f"{k} = ?" for k in fields)
     vals = list(fields.values()) + [doc_id]
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with get_db() as db:
         await db.execute(f"UPDATE documents SET {sets} WHERE id = ?", vals)
         await db.commit()
 

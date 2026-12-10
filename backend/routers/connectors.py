@@ -1,12 +1,13 @@
-import asyncio
 import json
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from database import get_db
 from ingestion.connectors import sync_connector, test_connection
+from ingestion.processor import spawn_background_task
+from ingestion.security import require_api_key
 from models.schemas import ConnectorCreate, ConnectorOut
 
 router = APIRouter()
@@ -24,7 +25,7 @@ def _connector_from_row(row) -> ConnectorOut:
     )
 
 
-@router.post("/connectors", response_model=ConnectorOut)
+@router.post("/connectors", response_model=ConnectorOut, dependencies=[Depends(require_api_key)])
 async def create_connector(data: ConnectorCreate):
     connector_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc).isoformat()
@@ -53,7 +54,7 @@ async def list_connectors():
         return [_connector_from_row(row) for row in rows]
 
 
-@router.post("/connectors/{connector_id}/test")
+@router.post("/connectors/{connector_id}/test", dependencies=[Depends(require_api_key)])
 async def test_connector(connector_id: str):
     async with get_db() as db:
         cursor = await db.execute("SELECT type, config FROM connectors WHERE id = ?", (connector_id,))
@@ -67,17 +68,17 @@ async def test_connector(connector_id: str):
         return result
 
 
-@router.post("/connectors/{connector_id}/sync")
+@router.post("/connectors/{connector_id}/sync", dependencies=[Depends(require_api_key)])
 async def trigger_sync(connector_id: str):
     async with get_db() as db:
         cursor = await db.execute("SELECT id FROM connectors WHERE id = ?", (connector_id,))
         if not await cursor.fetchone():
             raise HTTPException(status_code=404, detail="Connector not found")
-    asyncio.create_task(sync_connector(connector_id))
+    spawn_background_task(sync_connector(connector_id))
     return {"status": "sync_started"}
 
 
-@router.delete("/connectors/{connector_id}")
+@router.delete("/connectors/{connector_id}", dependencies=[Depends(require_api_key)])
 async def delete_connector(connector_id: str):
     async with get_db() as db:
         cursor = await db.execute("SELECT id FROM connectors WHERE id = ?", (connector_id,))

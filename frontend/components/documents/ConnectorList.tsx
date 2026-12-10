@@ -5,6 +5,7 @@ import { Trash2, RefreshCw, Loader2, Database } from "lucide-react";
 import type { Connector } from "@/types";
 import { testConnector, syncConnector, deleteConnector } from "@/lib/api";
 import StatusBadge from "../ui/StatusBadge";
+import { useToast } from "../ui/Toast";
 
 interface Props {
   connectors: Connector[];
@@ -14,15 +15,20 @@ interface Props {
 export default function ConnectorList({ connectors, onRefresh }: Props) {
   const [syncing, setSyncing] = useState<Record<string, boolean>>({});
   const [testing, setTesting] = useState<Record<string, boolean>>({});
+  const toast = useToast();
 
   const handleTest = async (id: string) => {
     setTesting((p) => ({ ...p, [id]: true }));
     try {
       const result = await testConnector(id);
-      if (!result.ok) alert(result.message);
+      if (result.ok) {
+        toast.success(result.message || "Connected successfully");
+      } else {
+        toast.error(result.message || "Connection failed");
+      }
       onRefresh();
-    } catch (e: any) {
-      alert(e.message || "Test failed");
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Test failed");
     } finally {
       setTesting((p) => ({ ...p, [id]: false }));
     }
@@ -32,10 +38,10 @@ export default function ConnectorList({ connectors, onRefresh }: Props) {
     setSyncing((p) => ({ ...p, [id]: true }));
     try {
       await syncConnector(id);
-      // Poll for completion
+      toast.info("Sync started");
       setTimeout(onRefresh, 2000);
-    } catch (e: any) {
-      alert(e.message || "Sync failed");
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Sync failed");
     } finally {
       setSyncing((p) => ({ ...p, [id]: false }));
     }
@@ -44,9 +50,10 @@ export default function ConnectorList({ connectors, onRefresh }: Props) {
   const handleDelete = async (id: string) => {
     try {
       await deleteConnector(id);
+      toast.success("Connector deleted");
       onRefresh();
-    } catch (e: any) {
-      alert(e.message || "Delete failed");
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Delete failed");
     }
   };
 
@@ -82,6 +89,7 @@ export default function ConnectorList({ connectors, onRefresh }: Props) {
               disabled={testing[c.id]}
               className="p-1.5 hover:text-primary transition-colors text-xs border border-border rounded"
               title="Test connection"
+              aria-label={`Test connection for ${c.name}`}
             >
               {testing[c.id] ? (
                 <Loader2 size={14} className="animate-spin" />
@@ -94,6 +102,7 @@ export default function ConnectorList({ connectors, onRefresh }: Props) {
               disabled={syncing[c.id]}
               className="p-1.5 hover:text-primary transition-colors"
               title="Sync"
+              aria-label={`Sync ${c.name}`}
             >
               {syncing[c.id] ? (
                 <Loader2 size={14} className="animate-spin" />
@@ -103,8 +112,9 @@ export default function ConnectorList({ connectors, onRefresh }: Props) {
             </button>
             <button
               onClick={() => handleDelete(c.id)}
-              className="opacity-0 group-hover:opacity-100 p-1.5 hover:text-red-500 transition-all"
+              className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 hover:text-red-500 transition-all"
               title="Delete"
+              aria-label={`Delete connector ${c.name}`}
             >
               <Trash2 size={14} />
             </button>

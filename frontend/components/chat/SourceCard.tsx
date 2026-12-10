@@ -1,16 +1,33 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { ChevronDown, ChevronUp, FileText } from "lucide-react";
 import type { Source } from "@/types";
 
-export default function SourceCard({ source }: { source: Source }) {
+interface Props {
+  source: Source;
+  forceExpanded?: boolean;
+  highlighted?: boolean;
+}
+
+export default function SourceCard({ source, forceExpanded, highlighted }: Props) {
   const [expanded, setExpanded] = useState(false);
 
+  useEffect(() => {
+    if (forceExpanded) {
+      setExpanded(true);
+    }
+  }, [forceExpanded]);
+
   return (
-    <div className="border border-border rounded-lg overflow-hidden bg-card">
+    <div
+      className={`border rounded-lg overflow-hidden bg-card transition-colors ${
+        highlighted ? "border-primary ring-1 ring-primary/40" : "border-border"
+      }`}
+    >
       <button
         onClick={() => setExpanded(!expanded)}
+        aria-expanded={expanded}
         className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-muted transition-colors"
       >
         <FileText size={14} className="text-primary shrink-0" />

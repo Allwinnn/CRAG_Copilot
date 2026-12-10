@@ -1,14 +1,15 @@
 "use client";
 
 import { useState, useRef } from "react";
-import { Send } from "lucide-react";
+import { Send, Square } from "lucide-react";
 
 interface Props {
   onSend: (message: string) => void;
+  onStop?: () => void;
   disabled?: boolean;
 }
 
-export default function ChatInput({ onSend, disabled }: Props) {
+export default function ChatInput({ onSend, onStop, disabled }: Props) {
   const [text, setText] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -55,17 +56,31 @@ export default function ChatInput({ onSend, disabled }: Props) {
           {text.length}
         </span>
       )}
-      <button
-        onClick={handleSubmit}
-        disabled={disabled || !text.trim()}
-        className={`p-2 rounded-xl transition-colors shrink-0 ${
-          text.trim()
-            ? "bg-primary text-primary-foreground hover:bg-primary/90"
-            : "bg-muted text-muted-foreground"
-        } disabled:opacity-40`}
-      >
-        <Send size={18} />
-      </button>
+      {disabled && onStop ? (
+        <button
+          type="button"
+          onClick={onStop}
+          aria-label="Stop generating"
+          title="Stop generating"
+          className="p-2 rounded-xl bg-red-500/15 text-red-500 hover:bg-red-500/25 transition-colors shrink-0"
+        >
+          <Square size={18} />
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={handleSubmit}
+          disabled={disabled || !text.trim()}
+          aria-label="Send message"
+          className={`p-2 rounded-xl transition-colors shrink-0 ${
+            text.trim()
+              ? "bg-primary text-primary-foreground hover:bg-primary/90"
+              : "bg-muted text-muted-foreground"
+          } disabled:opacity-40`}
+        >
+          <Send size={18} />
+        </button>
+      )}
     </div>
   );
 }

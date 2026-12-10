@@ -70,24 +70,25 @@ flowchart TB
 ## Features
 
 **LangGraph Corrective RAG (CRAG) Pipeline**
-- **Hybrid Search (RRF):** Combines ChromaDB vector similarity search and BM25 lexical search using weighted Reciprocal Rank Fusion.
-- **Cross-Encoder Reranking:** Scores candidate chunks with `BAAI/bge-reranker-v2-m3` (`sentence-transformers`) offloaded to worker threads.
-- **Self-Correcting Retrieval Loop:** `grade_documents` filters chunks against `RELEVANCE_THRESHOLD`; when no relevant context is found, `rewrite_query` reformulates the search query (up to 2 retries) before falling back to an explicit zero-hallucination refusal.
+- **Hybrid Search (RRF) & Cached BM25:** Toggleable via `use_hybrid_search` (`HybridRRFRetriever` combining ChromaDB dense search with a collection-scoped cached `BM25Retriever`, or vector-only search when disabled).
+- **Sigmoid Cross-Encoder Reranking:** Scores candidate chunks with `BAAI/bge-reranker-v2-m3` (`activation_fn=torch.nn.Sigmoid()`) clamped strictly to `[0.0, 1.0]` inside `asyncio.to_thread`.
+- **Self-Correcting Retrieval Loop:** `grade_documents` filters chunks with per-mode relevance thresholds (plus optional `use_llm_grader` validation); when no relevant context is found, `rewrite_query` reformulates the search query (up to 2 retries) before falling back to an explicit zero-hallucination refusal, with optional `use_answer_check` groundedness verification.
 - **Per-Stage Latency Telemetry:** Tracks `retrieval_ms`, `rerank_ms`, `grade_ms`, `llm_ms`, `total_ms`, and `retries_used` in `/api/chat`, WebSocket `done` payloads, SQLite history, and a compact telemetry pill under each assistant response.
-- **Multi-Format Ingestion:** Supports PDF, DOCX, PPTX, XLSX, MD, CSV, TXT, JSON, single/recursive URL crawling, and remote ChromaDB connectors with chunked streaming upload size enforcement.
+- **Hardened Ingestion & Security:** Upfront file extension validation (`HTTP 400`), 1 MiB chunked streaming upload limit (`HTTP 413`), SSRF IP blocking on URLs (`HTTP 400`), optional `APP_API_KEY` protection, and model-scoped Chroma collections (`ragforge_minilm`, `ragforge_openai_*`, `ragforge_gemini_*`) to prevent dimension collisions.
 
 **Local-First & Multi-Provider LLM Support**
 - **Ollama (Default, 100% Local & Free):** `qwen2.5:3b` via `ChatOllama` + `all-MiniLM-L6-v2` HuggingFace embeddings (no API keys required).
-- **Groq:** `meta-llama/llama-4-scout-17b-16e-instruct`
-- **OpenAI:** `gpt-5-mini`
+- **Groq:** `meta-llama/llama-4-scout-17b-16e-instruct` (shares `ragforge_minilm` local embeddings).
+- **OpenAI:** `gpt-5-mini` + `text-embedding-3-small`
 - **Google Gemini:** `gemini-3.8-flash` + `gemini-embedding-001`
-- Runtime provider switching and persistent non-secret settings stored in SQLite (`app_settings`).
+- Runtime provider switching automatically clears vectorstore/BM25 caches and persists non-secret settings in SQLite (`app_settings`).
 
 **Frontend**
-- Real-time WebSocket streaming with live CRAG stage status (`Retrieving...`, `Grading...`, `Rewriting search query...`)
-- Expandable source citation cards with relevance scores and per-message latency telemetry pills
-- Drag-and-drop file upload and URL ingestion with live progress WebSockets
-- Settings modal (Ollama Base URL/Model, cloud API keys, RAG tuning) and dark/light theme toggle
+- Real-time WebSocket streaming with live CRAG stage status (`Retrieving...`, `Grading...`, `Rewriting search query...`), error frames, Stop generation button, and Retry on failed messages
+- Markdown rendering for assistant responses with clickable `[Source: ...]` inline citations that expand and highlight matching `SourceCard` items
+- Expandable source citation cards with `[0–100%]` relevance scores and per-message latency telemetry pills
+- Drag-and-drop file upload and URL ingestion with live progress WebSockets and toast notifications
+- Diff-based Settings modal (`Ollama` Base URL/Model, cloud API keys, CRAG toggles) and dark/light theme toggle
 
 ## Quick Start
 
@@ -122,18 +123,37 @@ Open `http://localhost:3000`, upload documents, and start chatting.
 
 ### 4. Docker Compose
 
-Make sure Ollama is running on the host machine (`ollama serve`). The backend container connects to host Ollama via `http://host.docker.internal:11434`:
+Make sure Ollama is running on the host machine (`ollama serve`). The backend container connects to host Ollama via `http://host.docker.internal:11434` (`CORS_ORIGINS` uses a JSON array parsed by `pydantic-settings`; add your reverse-proxy origin if deploying behind a single domain, and swap the in-memory ingestion progress queue for Redis pub/sub when scaling beyond one backend worker):
 
 ```bash
 docker compose up --build
 ```
 
-## Running Tests
+## Evaluation & Benchmarks
+
+Run the included 35-query retrieval evaluation harness (`backend/eval/dataset.json`):
 
 ```bash
 cd backend
-pytest
+python eval/run_eval.py          # Offline Vector-Only vs Hybrid RRF benchmark
+python eval/run_eval.py --with-rerank  # Include BAAI/bge-reranker-v2-m3
 ```
+
+Offline benchmark results on the included 30-chunk / 35-query evaluation dataset (`LocalHashEmbeddings`, `K=5`):
+
+| Mode | Hit@1 | Hit@5 | MRR@5 | Avg Latency (ms) |
+|---|---:|---:|---:|---:|
+| Vector-Only | 82.9% | 91.4% | 0.860 | 0.78 |
+| Hybrid (BM25 + Vector RRF) | 82.9% | 91.4% | 0.864 | 1.17 |
+
+## Running Tests & CI
+
+```bash
+cd backend
+pytest -v
+```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs `ruff check .`, `pytest -v`, `npx tsc --noEmit`, and `npm run build`.
 
 ## Project Structure
 
@@ -144,11 +164,12 @@ backend/
 ├── database.py              # Async SQLite context manager, schema & app_settings persistence
 ├── providers/               # LLM/Embedding providers (Ollama, OpenAI, Groq, Gemini)
 ├── rag/                     # LangGraph CRAG workflow, RRF hybrid retrieval, reranking, prompts
-├── ingestion/               # Lightweight document loaders, async processor & Chroma connector
-├── vectorstore/             # ChromaDB persistence & cache reset
+├── ingestion/               # Lightweight document loaders, SSRF/upload security & processor
+├── vectorstore/             # Provider-scoped ChromaDB collections & BM25 cache invalidation
 ├── routers/                 # REST routes (chat, documents, conversations, settings, connectors)
 ├── models/                  # Pydantic schemas (including TelemetryTimings)
-└── tests/                   # Backend pytest smoke & CRAG workflow tests
+├── eval/                    # 35-query retrieval evaluation dataset & benchmark runner
+└── tests/                   # Backend pytest smoke, security, caching & CRAG tests
 
 frontend/
 ├── app/                     # Next.js 14 App Router

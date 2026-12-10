@@ -11,9 +11,15 @@ from langgraph.graph import END, START, StateGraph
 from config import settings
 from providers.factory import get_llm
 from rag.postprocessing import remove_redundant, reorder_long_context
-from rag.prompts import NO_CONTEXT_ANSWER, RAG_PROMPT, REWRITE_QUERY_PROMPT
+from rag.prompts import (
+    ANSWER_CHECK_PROMPT,
+    LLM_GRADER_PROMPT,
+    NO_CONTEXT_ANSWER,
+    RAG_PROMPT,
+    REWRITE_QUERY_PROMPT,
+)
 from rag.reranking import rerank_documents
-from rag.retrieval import get_hybrid_retriever, hyde_retrieve, multi_query_retrieve
+from rag.retrieval import get_hybrid_retriever, hyde_retrieve, multi_query_retrieve, vector_retrieve
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +64,7 @@ def _format_chat_history_block(chat_history: list[dict]) -> str:
     for msg in chat_history:
         role = "User" if msg["role"] == "user" else "Assistant"
         lines.append(f"{role}: {msg['content']}")
-    return f"\nConversation so far:\n" + "\n".join(lines) + "\n"
+    return "\nConversation so far:\n" + "\n".join(lines) + "\n"
 
 
 def build_context(docs: list[Document]) -> str:
@@ -72,17 +78,36 @@ def build_context(docs: list[Document]) -> str:
     return "\n\n---\n\n".join(parts)
 
 
+def _active_relevance_threshold() -> float:
+    """Return the calibrated relevance threshold for the active retrieval/reranking mode."""
+    if settings.use_reranking:
+        return settings.relevance_threshold
+    if settings.use_hybrid_search:
+        return settings.rrf_relevance_threshold
+    return settings.vector_relevance_threshold
+
+
 def _retrieve_sync(query: str) -> list[Document]:
-    """Run hybrid BM25 + ChromaDB retrieval (or configured strategy) synchronously."""
+    """Run configured retrieval strategy synchronously (hybrid RRF or vector-only)."""
     if settings.use_multi_query:
         return multi_query_retrieve(query, get_llm())
     if settings.use_hyde:
         return hyde_retrieve(query, get_llm())
-    return get_hybrid_retriever().invoke(query)
+    if settings.use_hybrid_search:
+        return get_hybrid_retriever().invoke(query)
+    return vector_retrieve(query)
+
+
+async def _llm_grade_chunk(question: str, doc: Document) -> bool:
+    llm = get_llm()
+    prompt = ChatPromptTemplate.from_template(LLM_GRADER_PROMPT)
+    chain = prompt | llm | StrOutputParser()
+    verdict = await chain.ainvoke({"question": question, "chunk": doc.page_content[:1200]})
+    return verdict.strip().upper().startswith("YES")
 
 
 async def retrieve_and_rerank(state: RAGState) -> dict[str, Any]:
-    """Fetch candidate documents via hybrid search and score them with CrossEncoder."""
+    """Fetch candidate documents (honoring use_hybrid_search) and optionally rerank."""
     query = state["active_query"]
     timings = dict(state.get("timings") or default_timings())
 
@@ -99,8 +124,10 @@ async def retrieve_and_rerank(state: RAGState) -> dict[str, Any]:
         timings["rerank_ms"] = round(timings.get("rerank_ms", 0.0) + rerank_ms, 2)
 
     logger.info(
-        "CRAG retrieve_and_rerank: query=%r docs=%d retrieval_ms=%.1f rerank_ms=%.1f",
+        "CRAG retrieve_and_rerank: query=%r hybrid=%s rerank=%s docs=%d retrieval_ms=%.1f rerank_ms=%.1f",
         query,
+        settings.use_hybrid_search,
+        settings.use_reranking,
         len(docs),
         retrieval_ms,
         rerank_ms,
@@ -109,16 +136,22 @@ async def retrieve_and_rerank(state: RAGState) -> dict[str, Any]:
 
 
 async def grade_documents(state: RAGState) -> dict[str, Any]:
-    """Filter retrieved chunks using a fast relevance-score threshold gate."""
+    """Filter retrieved chunks using per-mode score thresholds (plus optional LLM grader)."""
     t0 = time.perf_counter()
     timings = dict(state.get("timings") or default_timings())
-    threshold = settings.relevance_threshold
+    threshold = _active_relevance_threshold()
 
     filtered = [
         doc
         for doc in state.get("documents", [])
         if float(doc.metadata.get("relevance_score", 0.0)) >= threshold
     ]
+
+    if filtered and settings.use_llm_grader:
+        checks = await asyncio.gather(
+            *(_llm_grade_chunk(state["active_query"], doc) for doc in filtered)
+        )
+        filtered = [doc for doc, keep in zip(filtered, checks) if keep]
 
     if filtered:
         filtered = await asyncio.to_thread(remove_redundant, filtered)
@@ -129,10 +162,11 @@ async def grade_documents(state: RAGState) -> dict[str, Any]:
     timings["retries_used"] = state.get("attempts", 0)
 
     logger.info(
-        "CRAG grade_documents: kept=%d/%d threshold=%.2f grade_ms=%.1f",
+        "CRAG grade_documents: kept=%d/%d threshold=%.2f llm_grader=%s grade_ms=%.1f",
         len(filtered),
         len(state.get("documents", [])),
         threshold,
+        settings.use_llm_grader,
         grade_ms,
     )
     return {"relevant_documents": filtered, "timings": timings}
@@ -185,7 +219,7 @@ async def rewrite_query(state: RAGState) -> dict[str, Any]:
 
 
 async def generate(state: RAGState) -> dict[str, Any]:
-    """Generate a grounded answer with citations, or refuse when no relevant chunks exist."""
+    """Generate a grounded answer using the condensed active_query, or refuse when ungrounded."""
     relevant_docs = state.get("relevant_documents", [])
     timings = dict(state.get("timings") or default_timings())
     timings["retries_used"] = state.get("attempts", 0)
@@ -207,13 +241,23 @@ async def generate(state: RAGState) -> dict[str, Any]:
     chain = prompt | llm | StrOutputParser()
 
     t0 = time.perf_counter()
+    # Use condensed active_query so follow-ups remain unambiguous
     answer = await chain.ainvoke(
         {
             "context": context,
-            "question": state["question"],
+            "question": state["active_query"],
             "chat_history_block": chat_history_block,
         }
     )
+
+    if settings.use_answer_check:
+        check_prompt = ChatPromptTemplate.from_template(ANSWER_CHECK_PROMPT)
+        verdict = await (check_prompt | llm | StrOutputParser()).ainvoke(
+            {"context": context, "answer": answer}
+        )
+        if verdict.strip().upper().startswith("UNSUPPORTED"):
+            answer = NO_CONTEXT_ANSWER
+
     llm_ms = (time.perf_counter() - t0) * 1000.0
     timings["llm_ms"] = round(llm_ms, 2)
     timings["total_ms"] = round(

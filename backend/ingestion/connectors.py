@@ -4,6 +4,7 @@ import uuid
 from datetime import datetime, timezone
 
 from database import get_db
+from ingestion.security import validate_connector_host
 from vectorstore.chroma import get_vectorstore, reset_vectorstore_cache
 
 
@@ -12,7 +13,7 @@ async def test_connection(connector_type: str, config: dict) -> dict:
     if connector_type == "chroma_remote":
         try:
             import chromadb
-            host = config.get("host", "localhost")
+            host = validate_connector_host(config.get("host", "localhost"))
             port = int(config.get("port", 8000))
             client = await asyncio.to_thread(chromadb.HttpClient, host=host, port=port)
             await asyncio.to_thread(client.heartbeat)
@@ -53,7 +54,7 @@ async def sync_connector(connector_id: str):
         import chromadb
         from langchain_core.documents import Document
 
-        host = config.get("host", "localhost")
+        host = validate_connector_host(config.get("host", "localhost"))
         port = int(config.get("port", 8000))
         collection_name = config.get("collection", "default")
 

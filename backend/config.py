@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     # Security & Limits
     cors_origins: list[str] = ["http://localhost:3000"]
     max_upload_size_mb: int = 50
+    app_api_key: str = ""
+    allow_private_urls: bool = False
 
     # RAG
     chunk_size: int = 1000
@@ -38,13 +40,17 @@ class Settings(BaseSettings):
     bm25_weight: float = 0.4
     vector_weight: float = 0.6
     relevance_threshold: float = 0.25
+    vector_relevance_threshold: float = 0.35
+    rrf_relevance_threshold: float = 0.40
     crag_max_attempts: int = 2
 
     # Pipeline toggles
-    use_hybrid_search: bool = False
+    use_hybrid_search: bool = True
     use_multi_query: bool = False
     use_hyde: bool = False
     use_reranking: bool = True
+    use_llm_grader: bool = False
+    use_answer_check: bool = False
 
     model_config = {"env_file": ".env", "extra": "ignore"}
 

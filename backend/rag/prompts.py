@@ -29,6 +29,26 @@ Previous Query: {active_query}
 
 Rewritten Query:"""
 
+LLM_GRADER_PROMPT = """You are a relevance grader. Determine if the retrieved chunk contains facts relevant to answering the user question.
+Reply with ONLY "YES" or "NO".
+
+Question: {question}
+Chunk:
+{chunk}
+
+Relevant (YES/NO):"""
+
+ANSWER_CHECK_PROMPT = """You are a factual consistency checker. Verify whether every claim in the answer is supported by the provided context.
+Reply with ONLY "SUPPORTED" or "UNSUPPORTED".
+
+Context:
+{context}
+
+Answer:
+{answer}
+
+Verdict (SUPPORTED/UNSUPPORTED):"""
+
 RAG_PROMPT = """You are a precise, grounded assistant. Answer the question using ONLY the provided context.
 
 Instructions:

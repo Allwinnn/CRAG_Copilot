@@ -1,7 +1,8 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, HTTPException
 
 from config import settings
-from database import save_persisted_settings
+from database import SUPPORTED_PROVIDERS, save_persisted_settings
+from ingestion.security import require_api_key
 from models.schemas import SettingsOut, SettingsUpdate
 from vectorstore.chroma import reset_vectorstore_cache
 
@@ -27,19 +28,34 @@ async def get_settings():
         use_multi_query=settings.use_multi_query,
         use_hyde=settings.use_hyde,
         use_reranking=settings.use_reranking,
+        use_llm_grader=settings.use_llm_grader,
+        use_answer_check=settings.use_answer_check,
     )
 
 
-@router.put("/settings", response_model=SettingsOut)
+@router.put("/settings", response_model=SettingsOut, dependencies=[Depends(require_api_key)])
 async def update_settings(body: SettingsUpdate):
-    updates = body.model_dump(exclude_none=True)
-    prev_provider = settings.llm_provider
+    raw_updates = body.model_dump(exclude_none=True)
+    if "llm_provider" in raw_updates and raw_updates["llm_provider"] not in SUPPORTED_PROVIDERS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported provider '{raw_updates['llm_provider']}'. Must be one of: {sorted(SUPPORTED_PROVIDERS)}",
+        )
 
-    for field, value in updates.items():
+    updates: dict = {}
+    prev_provider = settings.llm_provider
+    key_changed = False
+
+    for field, value in raw_updates.items():
+        if field.endswith("_api_key"):
+            if isinstance(value, str) and not value.strip():
+                continue
+            key_changed = True
         if hasattr(settings, field):
             setattr(settings, field, value)
+            updates[field] = value
 
-    if settings.llm_provider != prev_provider:
+    if settings.llm_provider != prev_provider or key_changed:
         reset_vectorstore_cache()
 
     await save_persisted_settings(updates)

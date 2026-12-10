@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { Upload, X, Link } from "lucide-react";
 import { uploadDocuments, ingestURL } from "@/lib/api";
 import type { Document } from "@/types";
@@ -12,8 +12,27 @@ interface Props {
   mode?: "file" | "url";
 }
 
-function IngestionProgressBar({ docId }: { docId: string }) {
+function IngestionProgressBar({
+  docId,
+  onFinished,
+}: {
+  docId: string;
+  onFinished: () => void;
+}) {
   const event = useIngestionSocket(docId);
+  const notifiedRef = useRef(false);
+
+  useEffect(() => {
+    if (
+      event &&
+      !notifiedRef.current &&
+      (event.stage === "complete" || event.stage === "error")
+    ) {
+      notifiedRef.current = true;
+      onFinished();
+    }
+  }, [event, onFinished]);
+
   if (!event) return null;
 
   const stageLabels: Record<string, string> = {
@@ -77,12 +96,12 @@ export default function DocumentUpload({ onUploaded, mode = "file" }: Props) {
           ...prev,
           ...docs.map((d) => ({ docId: d.id, name: d.filename })),
         ]);
-        toast.success(`${docs.length} file${docs.length > 1 ? "s" : ""} uploaded successfully.`);
-        // Refresh after a delay to let processing start
-        setTimeout(onUploaded, 500);
-      } catch (e: any) {
-        toast.error(e.message || "Upload failed");
-        setError(e.message || "Upload failed");
+        toast.success(`${docs.length} file${docs.length > 1 ? "s" : ""} uploaded.`);
+        onUploaded();
+      } catch (e: unknown) {
+        const msg = e instanceof Error ? e.message : "Upload failed";
+        toast.error(msg);
+        setError(msg);
       } finally {
         setUploading(false);
       }
@@ -110,11 +129,12 @@ export default function DocumentUpload({ onUploaded, mode = "file" }: Props) {
         { docId: doc.id, name: doc.filename },
       ]);
       setUrlInput("");
-      toast.success("URL ingested successfully.");
-      setTimeout(onUploaded, 500);
-    } catch (e: any) {
-      toast.error(e.message || "URL ingestion failed");
-      setError(e.message || "URL ingestion failed");
+      toast.success("URL ingestion started.");
+      onUploaded();
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "URL ingestion failed";
+      toast.error(msg);
+      setError(msg);
     } finally {
       setUploading(false);
     }
@@ -142,7 +162,7 @@ export default function DocumentUpload({ onUploaded, mode = "file" }: Props) {
             type="file"
             multiple
             className="hidden"
-            accept=".pdf,.docx,.doc,.pptx,.xlsx,.xls,.md,.csv,.txt,.json"
+            accept=".pdf,.docx,.pptx,.xlsx,.md,.csv,.txt,.json"
             onChange={(e) => e.target.files && handleFiles(e.target.files)}
           />
           <div className="flex flex-col items-center gap-2">
@@ -196,7 +216,7 @@ export default function DocumentUpload({ onUploaded, mode = "file" }: Props) {
         </>
       )}
 
-      {/* Per-file progress bars */}
+      {/* Per-file WebSocket progress bars */}
       {activeUploads.length > 0 && (
         <div className="space-y-3">
           {activeUploads.map((u) => (
@@ -205,7 +225,7 @@ export default function DocumentUpload({ onUploaded, mode = "file" }: Props) {
               className="p-3 rounded-lg border border-border bg-card"
             >
               <p className="text-sm font-medium truncate mb-2">{u.name}</p>
-              <IngestionProgressBar docId={u.docId} />
+              <IngestionProgressBar docId={u.docId} onFinished={onUploaded} />
             </div>
           ))}
         </div>

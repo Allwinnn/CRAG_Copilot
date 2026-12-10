@@ -28,12 +28,14 @@ export default function Sidebar({
       <div className="w-12 border-r border-border flex flex-col items-center py-3 gap-2">
         <button
           onClick={onToggle}
+          aria-label="Expand sidebar"
           className="p-2 rounded-lg hover:bg-muted transition-colors"
         >
           <PanelLeft size={18} />
         </button>
         <button
           onClick={onNew}
+          aria-label="New chat"
           className="p-2 rounded-lg hover:bg-muted transition-colors"
         >
           <Plus size={18} />
@@ -51,6 +53,7 @@ export default function Sidebar({
             onClick={onNew}
             className="p-1.5 rounded-lg hover:bg-muted transition-colors"
             title="New Chat (⌘N)"
+            aria-label="New chat"
           >
             <Plus size={18} />
           </button>
@@ -58,6 +61,7 @@ export default function Sidebar({
             onClick={onToggle}
             className="p-1.5 rounded-lg hover:bg-muted transition-colors"
             title="Collapse"
+            aria-label="Collapse sidebar"
           >
             <PanelLeftClose size={18} />
           </button>

@@ -21,6 +21,8 @@ export interface Message {
   sources?: Source[] | null;
   timings?: TelemetryTimings | null;
   created_at: string;
+  isError?: boolean;
+  retryPrompt?: string;
 }
 
 export interface Conversation {
@@ -82,6 +84,8 @@ export interface Settings {
   use_multi_query: boolean;
   use_hyde: boolean;
   use_reranking: boolean;
+  use_llm_grader: boolean;
+  use_answer_check: boolean;
 }
 
 export interface ChatResponse {
@@ -92,8 +96,9 @@ export interface ChatResponse {
 }
 
 export interface StreamEvent {
-  type: "token" | "sources" | "status" | "done";
+  type: "token" | "sources" | "status" | "error" | "done";
   content?: string;
   sources?: Source[];
   timings?: TelemetryTimings;
+  title?: string | null;
 }

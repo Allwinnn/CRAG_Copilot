@@ -100,7 +100,6 @@ function HomeContent() {
         setActiveConvId(convId);
       }
 
-      // Add user message to UI
       const userMsg: Message = {
         id: `user-${Date.now()}`,
         role: "user",
@@ -112,11 +111,11 @@ function HomeContent() {
       setStreamingContent("");
       setStatusText("Retrieving documents...");
 
-      try {
-        let fullContent = "";
-        let sources: Source[] = [];
-        let timings: TelemetryTimings | undefined;
+      let fullContent = "";
+      let sources: Source[] = [];
+      let timings: TelemetryTimings | undefined;
 
+      try {
         await ws.sendMessage(convId, text, (event) => {
           if (event.type === "status" && event.content) {
             setStatusText(event.content);
@@ -125,28 +124,38 @@ function HomeContent() {
             setStreamingContent(fullContent);
           } else if (event.type === "sources" && event.sources) {
             sources = event.sources;
-          } else if (event.type === "done" && event.timings) {
-            timings = event.timings;
+          } else if (event.type === "done") {
+            if (event.timings) timings = event.timings;
+            if (event.title) {
+              setConversations((prev) =>
+                prev.map((c) => (c.id === convId ? { ...c, title: event.title! } : c))
+              );
+            }
           }
         });
 
-        const assistantMsg: Message = {
-          id: `asst-${Date.now()}`,
-          role: "assistant",
-          content: fullContent,
-          sources,
-          timings,
-          created_at: new Date().toISOString(),
-        };
-        setMessages((prev) => [...prev, assistantMsg]);
+        if (fullContent) {
+          const assistantMsg: Message = {
+            id: `asst-${Date.now()}`,
+            role: "assistant",
+            content: fullContent,
+            sources,
+            timings,
+            created_at: new Date().toISOString(),
+          };
+          setMessages((prev) => [...prev, assistantMsg]);
+        }
         refreshConversations();
-      } catch (e) {
+      } catch (e: unknown) {
         console.error(e);
-        toast.error("Failed to get a response. Please try again.");
+        const errMessage = e instanceof Error ? e.message : "Failed to get a response.";
+        toast.error(errMessage);
         const errorMsg: Message = {
           id: `err-${Date.now()}`,
           role: "assistant",
-          content: "Sorry, an error occurred. Please try again.",
+          content: fullContent || `Sorry, an error occurred: ${errMessage}`,
+          isError: true,
+          retryPrompt: text,
           created_at: new Date().toISOString(),
         };
         setMessages((prev) => [...prev, errorMsg]);
@@ -158,8 +167,6 @@ function HomeContent() {
     },
     [activeConvId, ws, refreshConversations, toast]
   );
-
-
 
   return (
     <div className="h-screen flex flex-col">
@@ -178,6 +185,7 @@ function HomeContent() {
                 : "hover:bg-muted"
             }`}
             title="Documents (⌘D)"
+            aria-label="Toggle data sources panel"
           >
             <FileText size={20} />
           </button>
@@ -185,6 +193,7 @@ function HomeContent() {
             onClick={() => setSettingsOpen(true)}
             className="p-2 rounded-lg hover:bg-muted transition-colors"
             title="Settings"
+            aria-label="Open settings"
           >
             <Settings size={20} />
           </button>
@@ -212,6 +221,7 @@ function HomeContent() {
             <ChatPanel
               messages={messages}
               onSend={handleSend}
+              onStop={ws.disconnect}
               isLoading={isLoading}
               streamingContent={streamingContent}
               statusText={statusText}

@@ -123,6 +123,8 @@ class SettingsOut(BaseModel):
     use_multi_query: bool
     use_hyde: bool
     use_reranking: bool
+    use_llm_grader: bool = False
+    use_answer_check: bool = False
 
 
 class SettingsUpdate(BaseModel):
@@ -145,3 +147,5 @@ class SettingsUpdate(BaseModel):
     use_multi_query: Optional[bool] = None
     use_hyde: Optional[bool] = None
     use_reranking: Optional[bool] = None
+    use_llm_grader: Optional[bool] = None
+    use_answer_check: Optional[bool] = None

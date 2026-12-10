@@ -98,7 +98,6 @@ export default function DataSourcesPanel({ onDocumentsChanged }: Props) {
           <DocumentList
             documents={documents}
             onDelete={handleDeleteDoc}
-            onRefresh={refreshDocuments}
             filterSourceType="file"
           />
         </div>
@@ -110,7 +109,6 @@ export default function DataSourcesPanel({ onDocumentsChanged }: Props) {
           <DocumentList
             documents={documents}
             onDelete={handleDeleteDoc}
-            onRefresh={refreshDocuments}
             filterSourceType="url"
           />
         </div>

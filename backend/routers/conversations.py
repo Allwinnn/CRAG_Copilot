@@ -2,9 +2,10 @@ import json
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from database import get_db
+from ingestion.security import require_api_key
 from models.schemas import ConversationCreate, ConversationDetail, ConversationOut, MessageOut, Source, TelemetryTimings
 
 router = APIRouter()
@@ -26,7 +27,7 @@ async def list_conversations():
         ]
 
 
-@router.post("/conversations", response_model=ConversationOut)
+@router.post("/conversations", response_model=ConversationOut, dependencies=[Depends(require_api_key)])
 async def create_conversation(body: ConversationCreate):
     conv_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc).isoformat()
@@ -82,13 +83,13 @@ async def get_conversation(conv_id: str):
         )
 
 
-@router.delete("/conversations/{conv_id}")
+@router.delete("/conversations/{conv_id}", dependencies=[Depends(require_api_key)])
 async def delete_conversation(conv_id: str):
     async with get_db() as db:
         cursor = await db.execute("SELECT id FROM conversations WHERE id = ?", (conv_id,))
         if not await cursor.fetchone():
             raise HTTPException(status_code=404, detail="Conversation not found")
-        await db.execute("DELETE FROM messages WHERE conversation_id = ?", (conv_id,))
+        # Messages cascade via FOREIGN KEY ... ON DELETE CASCADE (PRAGMA foreign_keys=ON)
         await db.execute("DELETE FROM conversations WHERE id = ?", (conv_id,))
         await db.commit()
     return {"status": "deleted"}

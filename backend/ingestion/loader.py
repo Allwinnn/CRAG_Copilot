@@ -5,6 +5,8 @@ from typing import Callable
 from langchain_community.document_loaders import CSVLoader, PyPDFLoader, WebBaseLoader
 from langchain_core.documents import Document
 
+from ingestion.security import SUPPORTED_EXTENSIONS, validate_external_url
+
 
 def _load_text(file_path: str) -> list[Document]:
     text = Path(file_path).read_text(encoding="utf-8", errors="replace")
@@ -111,14 +113,14 @@ _CUSTOM_LOADERS: dict[str, Callable[[str], list[Document]]] = {
 
 def load_file(file_path: str) -> list[Document]:
     ext = Path(file_path).suffix.lower()
+    if ext not in SUPPORTED_EXTENSIONS:
+        raise ValueError(f"Unsupported file type: {ext}")
     if ext == ".pdf":
         docs = PyPDFLoader(file_path).load()
     elif ext == ".csv":
         docs = CSVLoader(file_path).load()
-    elif ext in _CUSTOM_LOADERS:
-        docs = _CUSTOM_LOADERS[ext](file_path)
     else:
-        raise ValueError(f"Unsupported file type: {ext}")
+        docs = _CUSTOM_LOADERS[ext](file_path)
 
     for doc in docs:
         doc.metadata["source_file"] = Path(file_path).name
@@ -126,22 +128,25 @@ def load_file(file_path: str) -> list[Document]:
 
 
 def load_url(url: str) -> list[Document]:
-    loader = WebBaseLoader(url)
+    safe_url = validate_external_url(url)
+    loader = WebBaseLoader(safe_url, requests_kwargs={"timeout": 15})
     docs = loader.load()
     for doc in docs:
-        doc.metadata["source_file"] = url
+        doc.metadata["source_file"] = safe_url
     return docs
 
 
 def load_url_recursive(url: str, max_depth: int = 2) -> list[Document]:
     from langchain_community.document_loaders.recursive_url_loader import RecursiveUrlLoader
 
+    safe_url = validate_external_url(url)
     loader = RecursiveUrlLoader(
-        url=url,
+        url=safe_url,
         max_depth=max_depth,
         prevent_outside=True,
+        timeout=15,
     )
     docs = loader.load()
     for doc in docs:
-        doc.metadata["source_file"] = doc.metadata.get("source", url)
+        doc.metadata["source_file"] = doc.metadata.get("source", safe_url)
     return docs

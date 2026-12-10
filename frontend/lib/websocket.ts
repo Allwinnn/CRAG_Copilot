@@ -5,6 +5,7 @@ const WS_URL = process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:8000";
 
 export function useWebSocket() {
   const wsRef = useRef<WebSocket | null>(null);
+  const abortedRef = useRef(false);
 
   const sendMessage = useCallback(
     (
@@ -13,9 +14,8 @@ export function useWebSocket() {
       onEvent: (event: StreamEvent) => void
     ) => {
       return new Promise<void>((resolve, reject) => {
-        const ws = new WebSocket(
-          `${WS_URL}/ws/chat/${conversationId}`
-        );
+        abortedRef.current = false;
+        const ws = new WebSocket(`${WS_URL}/ws/chat/${conversationId}`);
         wsRef.current = ws;
         let settled = false;
 
@@ -31,6 +31,10 @@ export function useWebSocket() {
               settled = true;
               ws.close();
               resolve();
+            } else if (data.type === "error") {
+              settled = true;
+              ws.close();
+              reject(new Error(data.content || "Server failed to generate response"));
             }
           } catch {
             if (!settled) {
@@ -52,7 +56,11 @@ export function useWebSocket() {
           wsRef.current = null;
           if (!settled) {
             settled = true;
-            reject(new Error("WebSocket closed before completion"));
+            if (abortedRef.current) {
+              resolve();
+            } else {
+              reject(new Error("WebSocket closed before completion"));
+            }
           }
         };
       });
@@ -61,6 +69,7 @@ export function useWebSocket() {
   );
 
   const disconnect = useCallback(() => {
+    abortedRef.current = true;
     wsRef.current?.close();
     wsRef.current = null;
   }, []);

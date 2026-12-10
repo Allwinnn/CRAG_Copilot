@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import { getSettings, updateSettings } from "@/lib/api";
 import type { Settings } from "@/types";
 import LoadingSpinner from "../ui/LoadingSpinner";
+import { useToast } from "../ui/Toast";
 
 interface Props {
   open: boolean;
@@ -13,23 +14,33 @@ interface Props {
 
 export default function SettingsPanel({ open, onClose }: Props) {
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [initialSettings, setInitialSettings] = useState<Settings | null>(null);
   const [keys, setKeys] = useState({
     openai_api_key: "",
     groq_api_key: "",
     google_api_key: "",
   });
   const [saving, setSaving] = useState(false);
+  const toast = useToast();
 
   useEffect(() => {
     if (open) {
-      getSettings().then(setSettings).catch(console.error);
+      getSettings()
+        .then((loaded) => {
+          setSettings(loaded);
+          setInitialSettings(loaded);
+        })
+        .catch((err) => {
+          console.error(err);
+          toast.error("Failed to load settings");
+        });
       setKeys({
         openai_api_key: "",
         groq_api_key: "",
         google_api_key: "",
       });
     }
-  }, [open]);
+  }, [open, toast]);
 
   if (!open) return null;
 
@@ -37,15 +48,29 @@ export default function SettingsPanel({ open, onClose }: Props) {
     if (!settings) return;
     setSaving(true);
     try {
-      const update: Record<string, any> = { ...settings };
-      Object.entries(keys).forEach(([k, v]) => {
-        if (v) update[k] = v;
+      const diff: Record<string, unknown> = {};
+      (Object.keys(settings) as (keyof Settings)[]).forEach((key) => {
+        if (!initialSettings || settings[key] !== initialSettings[key]) {
+          diff[key] = settings[key];
+        }
       });
-      const updated = await updateSettings(update);
+      Object.entries(keys).forEach(([k, v]) => {
+        if (v.trim()) diff[k] = v.trim();
+      });
+
+      if (Object.keys(diff).length === 0) {
+        onClose();
+        return;
+      }
+
+      const updated = await updateSettings(diff as Partial<Settings>);
       setSettings(updated);
+      setInitialSettings(updated);
+      toast.success("Settings saved");
       onClose();
-    } catch (e) {
+    } catch (e: unknown) {
       console.error(e);
+      toast.error(e instanceof Error ? e.message : "Failed to save settings");
     } finally {
       setSaving(false);
     }
@@ -58,7 +83,11 @@ export default function SettingsPanel({ open, onClose }: Props) {
       <div className="bg-card border border-border rounded-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto shadow-xl">
         <div className="flex items-center justify-between p-4 border-b border-border">
           <h2 className="font-semibold">Settings</h2>
-          <button onClick={onClose} className="p-1 hover:bg-muted rounded-lg">
+          <button
+            onClick={onClose}
+            aria-label="Close settings"
+            className="p-1 hover:bg-muted rounded-lg"
+          >
             <X size={20} />
           </button>
         </div>
@@ -251,9 +280,27 @@ export default function SettingsPanel({ open, onClose }: Props) {
                 {[
                   {
                     key: "use_hybrid_search" as const,
-                    label: "Hybrid Search (BM25 + Vector)",
+                    label: "Hybrid Search (BM25 + Vector RRF)",
                     description:
-                      "Combines keyword-based BM25 with vector similarity for better recall",
+                      "Combines keyword-based BM25 with vector similarity using Reciprocal Rank Fusion",
+                  },
+                  {
+                    key: "use_reranking" as const,
+                    label: "Reranking (CrossEncoder)",
+                    description:
+                      "Re-scores retrieved documents with a cross-encoder model for higher precision",
+                  },
+                  {
+                    key: "use_llm_grader" as const,
+                    label: "LLM Document Grader (CRAG)",
+                    description:
+                      "Uses the LLM to validate chunk relevance in addition to score thresholds",
+                  },
+                  {
+                    key: "use_answer_check" as const,
+                    label: "Answer Groundedness Check",
+                    description:
+                      "Verifies final answers against retrieved context before returning",
                   },
                   {
                     key: "use_multi_query" as const,
@@ -266,12 +313,6 @@ export default function SettingsPanel({ open, onClose }: Props) {
                     label: "HyDE (Hypothetical Document Embeddings)",
                     description:
                       "Generates a hypothetical answer first, then uses it to find similar documents",
-                  },
-                  {
-                    key: "use_reranking" as const,
-                    label: "Reranking (CrossEncoder)",
-                    description:
-                      "Re-scores retrieved documents with a cross-encoder model for higher precision",
                   },
                 ].map((toggle) => (
                   <label

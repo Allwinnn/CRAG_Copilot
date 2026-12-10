@@ -27,11 +27,19 @@ export default function ConversationItem({
       <span className="truncate flex-1">{conversation.title}</span>
       <span
         role="button"
+        tabIndex={0}
+        aria-label={`Delete conversation ${conversation.title}`}
         onClick={(e) => {
           e.stopPropagation();
           onDelete();
         }}
-        className="opacity-0 group-hover:opacity-100 hover:text-red-500 transition-opacity p-1"
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.stopPropagation();
+            onDelete();
+          }
+        }}
+        className="opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-red-500 transition-opacity p-1"
       >
         <Trash2 size={14} />
       </span>

@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useRef } from "react";
 import { FileText, Trash2, Globe, Database, AlertCircle } from "lucide-react";
 import type { Document } from "@/types";
 import StatusBadge from "../ui/StatusBadge";
@@ -8,7 +7,6 @@ import StatusBadge from "../ui/StatusBadge";
 interface Props {
   documents: Document[];
   onDelete: (id: string) => void;
-  onRefresh?: () => void;
   filterSourceType?: string;
 }
 
@@ -33,24 +31,8 @@ function SourceIcon({ type }: { type: string }) {
 export default function DocumentList({
   documents,
   onDelete,
-  onRefresh,
   filterSourceType,
 }: Props) {
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  // Poll for processing documents
-  useEffect(() => {
-    const hasProcessing = documents.some(
-      (d) => d.status === "processing" || d.status === "pending"
-    );
-    if (hasProcessing && onRefresh) {
-      intervalRef.current = setInterval(onRefresh, 2000);
-    }
-    return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-    };
-  }, [documents, onRefresh]);
-
   const filtered = filterSourceType
     ? documents.filter((d) => d.source_type === filterSourceType)
     : documents;
@@ -104,7 +86,8 @@ export default function DocumentList({
             </div>
             <button
               onClick={() => onDelete(doc.id)}
-              className="opacity-0 group-hover:opacity-100 p-1.5 hover:text-red-500 transition-all"
+              aria-label={`Delete ${doc.filename}`}
+              className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 hover:text-red-500 transition-all"
             >
               <Trash2 size={16} />
             </button>

@@ -10,6 +10,7 @@ import LoadingSpinner from "../ui/LoadingSpinner";
 interface Props {
   messages: Message[];
   onSend: (message: string) => void;
+  onStop?: () => void;
   isLoading: boolean;
   streamingContent: string;
   statusText?: string;
@@ -18,6 +19,7 @@ interface Props {
 export default function ChatPanel({
   messages,
   onSend,
+  onStop,
   isLoading,
   streamingContent,
   statusText,
@@ -83,7 +85,7 @@ export default function ChatPanel({
           </div>
         )}
         {messages.map((msg) => (
-          <MessageBubble key={msg.id} message={msg} />
+          <MessageBubble key={msg.id} message={msg} onRetry={onSend} />
         ))}
         {isLoading && streamingContent && (
           <MessageBubble
@@ -105,7 +107,7 @@ export default function ChatPanel({
         <div ref={bottomRef} />
       </div>
       <div className="p-4 border-t border-border">
-        <ChatInput onSend={onSend} disabled={isLoading} />
+        <ChatInput onSend={onSend} onStop={onStop} disabled={isLoading} />
       </div>
     </div>
   );

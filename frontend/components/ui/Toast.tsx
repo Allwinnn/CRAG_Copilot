@@ -94,6 +94,7 @@ function ToastNotification({
         <p className={`text-sm ${config.text} flex-1`}>{item.message}</p>
         <button
           onClick={() => onRemove(item.id)}
+          aria-label="Dismiss notification"
           className={`${config.text} opacity-60 hover:opacity-100 shrink-0`}
         >
           <X size={14} />

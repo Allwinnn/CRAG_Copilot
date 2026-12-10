@@ -25,8 +25,12 @@ PERSISTED_SETTING_KEYS = frozenset(
         "use_multi_query",
         "use_hyde",
         "use_reranking",
+        "use_llm_grader",
+        "use_answer_check",
     }
 )
+
+SUPPORTED_PROVIDERS = frozenset({"ollama", "openai", "groq", "gemini"})
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS documents (
