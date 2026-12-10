@@ -11,21 +11,60 @@ A production-ready, full-stack **Agentic Corrective RAG (CRAG)** application wit
 
 ## Architecture
 
-```
-┌──────────────────────────────────────────────────────────────┐
-│                     Next.js 14 Frontend                      │
-│  Streaming Chat · Source Cards · Telemetry Pill · Settings   │
-└──────────────────────────────┬───────────────────────────────┘
-                               │ REST + WebSocket (status + tokens + timings)
-┌──────────────────────────────┴───────────────────────────────┐
-│                       FastAPI Backend                        │
-│  LangGraph CRAG:                                             │
-│    retrieve_and_rerank (ChromaDB + BM25 RRF + BGE Reranker)  │
-│      -> grade_documents (relevance threshold gate)           │
-│      -> [if empty & attempts < 2] rewrite_query -> retry     │
-│      -> generate (grounded answer + citations / refusal)     │
-│  SQLite (conversations, messages, app_settings) · ChromaDB   │
-└──────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph FE["Frontend (Next.js 14, React 18, TypeScript)"]
+        Page["page.tsx (App Shell)"]
+        Sidebar["Sidebar (Conversation History)"]
+        Chat["ChatPanel (Streaming and Telemetry)"]
+        Data["DataSourcesPanel"]
+        Upload["DocumentUpload (Files and URLs)"]
+        Settings["SettingsPanel"]
+
+        Page --> Sidebar
+        Page --> Chat
+        Page --> Data
+        Page --> Settings
+        Data --> Upload
+    end
+
+    subgraph API["FastAPI Backend"]
+        ApiLayer["REST and WebSocket API Layer (/api/*, /ws/chat, /ws/ingest)"]
+        Ingestion["Ingestion and Chunking Pipeline"]
+
+        subgraph CRAG["LangGraph CRAG Core (backend/rag/graph.py)"]
+            Retrieve["retrieve_and_rerank (ChromaDB + BM25 RRF + BGE Reranker)"]
+            Grade["grade_documents (Relevance Threshold Gate)"]
+            Rewrite["rewrite_query (LLM Keyword Reformulation)"]
+            Generate["generate (Grounded Citations or Refusal)"]
+
+            Retrieve --> Grade
+            Grade -->|"relevant_documents found"| Generate
+            Grade -.->|"empty and attempts < 2"| Rewrite
+            Rewrite -.->|"retry"| Retrieve
+            Grade -->|"retries exhausted"| Generate
+        end
+    end
+
+    subgraph Storage["Storage and LLM Providers"]
+        SQLite[("SQLite (conversations, messages, app_settings)")]
+        Chroma[("ChromaDB Vector Store")]
+        LLM["LLM Providers (Ollama default, Groq, OpenAI, Gemini)"]
+    end
+
+    Chat <-->|"WebSocket and REST"| ApiLayer
+    Sidebar -->|"REST"| ApiLayer
+    Upload -->|"Upload and WS Progress"| ApiLayer
+    Settings -->|"GET and PUT"| ApiLayer
+
+    ApiLayer --> CRAG
+    ApiLayer --> Ingestion
+    ApiLayer --> SQLite
+    Ingestion --> Chroma
+    Ingestion --> SQLite
+    Retrieve <--> Chroma
+    Rewrite --> LLM
+    Generate --> LLM
 ```
 
 ## Features
