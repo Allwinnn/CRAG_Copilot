@@ -1,0 +1,173 @@
+import asyncio
+import os
+import tempfile
+import uuid
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, File, HTTPException, UploadFile
+
+from config import settings
+from database import get_db
+from ingestion.processor import process_document_async, process_url_async
+from models.schemas import DocumentOut, URLIngestRequest
+from vectorstore.chroma import delete_document_vectors
+
+router = APIRouter()
+
+_UPLOAD_CHUNK_SIZE = 1024 * 1024  # 1 MiB
+
+
+def _doc_from_row(row) -> DocumentOut:
+    return DocumentOut(
+        id=row["id"],
+        filename=row["filename"],
+        file_type=row["file_type"],
+        file_size=row["file_size"],
+        chunk_count=row["chunk_count"],
+        status=row["status"] or "completed",
+        source_type=row["source_type"] or "file",
+        error_message=row["error_message"],
+        source_url=row["source_url"],
+        progress=row["progress"] if row["progress"] is not None else 100,
+        created_at=row["created_at"],
+    )
+
+
+async def _save_upload_stream(file: UploadFile, suffix: str) -> tuple[str, int]:
+    """Stream upload to a temp file in chunks, enforcing max_upload_size_mb."""
+    max_bytes = settings.max_upload_size_mb * 1024 * 1024
+    total_bytes = 0
+    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+    tmp_path = tmp.name
+    try:
+        while chunk := await file.read(_UPLOAD_CHUNK_SIZE):
+            total_bytes += len(chunk)
+            if total_bytes > max_bytes:
+                tmp.close()
+                os.unlink(tmp_path)
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"File '{file.filename}' exceeds maximum size of {settings.max_upload_size_mb} MB",
+                )
+            tmp.write(chunk)
+        tmp.close()
+        return tmp_path, total_bytes
+    except HTTPException:
+        raise
+    except Exception:
+        tmp.close()
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+@router.post("/documents/upload", response_model=list[DocumentOut])
+async def upload_documents(files: list[UploadFile] = File(...)):
+    results = []
+    pending_tasks: list[tuple[str, str, str, int, str]] = []
+
+    async with get_db() as db:
+        for file in files:
+            doc_id = str(uuid.uuid4())
+            suffix = os.path.splitext(file.filename or "")[1]
+            tmp_path, total_bytes = await _save_upload_stream(file, suffix)
+
+            now = datetime.now(timezone.utc).isoformat()
+            await db.execute(
+                """INSERT INTO documents
+                   (id, filename, file_type, file_size, chunk_count, status, source_type, progress, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (doc_id, file.filename, suffix, total_bytes, 0, "pending", "file", 0, now),
+            )
+
+            results.append(
+                DocumentOut(
+                    id=doc_id,
+                    filename=file.filename or "",
+                    file_type=suffix,
+                    file_size=total_bytes,
+                    chunk_count=0,
+                    status="pending",
+                    source_type="file",
+                    progress=0,
+                    created_at=now,
+                )
+            )
+            pending_tasks.append((doc_id, tmp_path, file.filename or "", total_bytes, suffix))
+
+        await db.commit()
+
+    for args in pending_tasks:
+        asyncio.create_task(process_document_async(*args))
+
+    return results
+
+
+@router.post("/documents/url", response_model=DocumentOut)
+async def ingest_url(request: URLIngestRequest):
+    doc_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+
+    async with get_db() as db:
+        await db.execute(
+            """INSERT INTO documents
+               (id, filename, file_type, file_size, chunk_count, status, source_type, source_url, progress, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (doc_id, request.url, "url", 0, 0, "pending", "url", request.url, 0, now),
+        )
+        await db.commit()
+
+    asyncio.create_task(process_url_async(doc_id, request.url, deep_crawl=request.deep_crawl))
+
+    return DocumentOut(
+        id=doc_id,
+        filename=request.url,
+        file_type="url",
+        file_size=0,
+        chunk_count=0,
+        status="pending",
+        source_type="url",
+        source_url=request.url,
+        progress=0,
+        created_at=now,
+    )
+
+
+@router.get("/documents", response_model=list[DocumentOut])
+async def list_documents():
+    async with get_db() as db:
+        cursor = await db.execute("SELECT * FROM documents ORDER BY created_at DESC")
+        rows = await cursor.fetchall()
+        return [_doc_from_row(row) for row in rows]
+
+
+@router.get("/documents/{doc_id}/status")
+async def get_document_status(doc_id: str):
+    async with get_db() as db:
+        cursor = await db.execute(
+            "SELECT status, progress, error_message FROM documents WHERE id = ?", (doc_id,)
+        )
+        row = await cursor.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Document not found")
+        return {
+            "status": row["status"],
+            "progress": row["progress"],
+            "error_message": row["error_message"],
+        }
+
+
+@router.delete("/documents/{doc_id}")
+async def delete_document(doc_id: str):
+    async with get_db() as db:
+        cursor = await db.execute("SELECT id FROM documents WHERE id = ?", (doc_id,))
+        if not await cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Document not found")
+
+        await asyncio.to_thread(delete_document_vectors, doc_id)
+        await db.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+        await db.commit()
+
+    return {"status": "deleted"}
