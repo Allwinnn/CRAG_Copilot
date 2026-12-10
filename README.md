@@ -1,4 +1,4 @@
-# RAG Forge
+# CRAG COPILOT
 
 A production-ready, full-stack **Agentic Corrective RAG (CRAG)** application with a Next.js frontend, FastAPI backend, hybrid retrieval + cross-encoder reranking, per-stage latency telemetry, and **100% free local execution via Ollama** (plus optional cloud providers).
 
