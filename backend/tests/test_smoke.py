@@ -1,27 +1,27 @@
 import asyncio
-from pathlib import Path
 import sys
 import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
+import torch
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
-import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import database
-from config import settings
-from ingestion.security import validate_external_url
 import main as app_main
 import rag.graph as crag_module
+import rag.reranking as reranking_module
+import rag.retrieval as retrieval_module
+from config import settings
+from ingestion.security import validate_external_url
 from rag.engine import rag_engine
 from rag.graph import crag_graph, default_timings
 from rag.prompts import NO_CONTEXT_ANSWER
-import rag.reranking as reranking_module
-import rag.retrieval as retrieval_module
 from vectorstore.chroma import get_collection_name, reset_vectorstore_cache
 
 
@@ -98,12 +98,14 @@ def test_settings_switch_resets_cache_and_excludes_secrets(monkeypatch):
     with tempfile.TemporaryDirectory() as tmpdir:
         monkeypatch.setattr(database, "DB_PATH", str(Path(tmpdir) / "test_settings.db"))
         monkeypatch.setattr(settings, "llm_provider", "ollama")
-        with patch("routers.settings.reset_vectorstore_cache") as mock_reset:
-            with TestClient(app_main.app) as client:
-                resp = client.put(
-                    "/api/settings",
-                    json={"llm_provider": "openai", "openai_api_key": "sk-secret-do-not-store"},
-                )
+        with (
+            patch("routers.settings.reset_vectorstore_cache") as mock_reset,
+            TestClient(app_main.app) as client,
+        ):
+            resp = client.put(
+                "/api/settings",
+                json={"llm_provider": "openai", "openai_api_key": "sk-secret-do-not-store"},
+            )
         assert resp.status_code == 200
         assert resp.json()["llm_provider"] == "openai"
         assert mock_reset.called
@@ -259,25 +261,27 @@ def test_websocket_chat_auto_creates_excludes_current_and_emits_error(monkeypatc
             yield {"type": "sources", "sources": []}
             yield {"type": "timings", "timings": default_timings()}
 
-        with patch.object(rag_engine, "stream_query", side_effect=fake_stream):
-            with TestClient(app_main.app) as client:
-                with client.websocket_connect("/ws/chat/auto-conv-1") as ws:
-                    ws.send_json({"message": "First question here"})
-                    ev1 = ws.receive_json()
-                    ev2 = ws.receive_json()
-                    ev3 = ws.receive_json()
-                    ev4 = ws.receive_json()
-                    assert ev1["type"] == "status"
-                    assert ev2 == {"type": "token", "content": "Hello from CRAG"}
-                    assert ev3 == {"type": "sources", "sources": []}
-                    assert ev4["type"] == "done"
-                    assert ev4["title"] == "First question here"
+        with (
+            patch.object(rag_engine, "stream_query", side_effect=fake_stream),
+            TestClient(app_main.app) as client,
+            client.websocket_connect("/ws/chat/auto-conv-1") as ws,
+        ):
+            ws.send_json({"message": "First question here"})
+            ev1 = ws.receive_json()
+            ev2 = ws.receive_json()
+            ev3 = ws.receive_json()
+            ev4 = ws.receive_json()
+            assert ev1["type"] == "status"
+            assert ev2 == {"type": "token", "content": "Hello from CRAG"}
+            assert ev3 == {"type": "sources", "sources": []}
+            assert ev4["type"] == "done"
+            assert ev4["title"] == "First question here"
 
-                    # Second message triggers simulated failure -> error frame without killing socket
-                    ws.send_json({"message": "BOOM"})
-                    err_ev = ws.receive_json()
-                    assert err_ev["type"] == "error"
-                    assert "Ollama connection refused" in err_ev["content"]
+            # Second message triggers simulated failure -> error frame without killing socket
+            ws.send_json({"message": "BOOM"})
+            err_ev = ws.receive_json()
+            assert err_ev["type"] == "error"
+            assert "Ollama connection refused" in err_ev["content"]
 
         # First turn must NOT see "First question here" inside prior history
         assert captured_histories[0] == []

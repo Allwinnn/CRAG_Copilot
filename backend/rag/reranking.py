@@ -1,6 +1,6 @@
+import torch
 from langchain_core.documents import Document
 from sentence_transformers import CrossEncoder
-import torch
 
 from config import settings
 
@@ -26,7 +26,7 @@ def rerank_documents(query: str, documents: list[Document]) -> list[Document]:
     pairs = [[query, doc.page_content] for doc in documents]
     scores = reranker.predict(pairs)
 
-    scored_docs = list(zip(documents, scores))
+    scored_docs = list(zip(documents, scores, strict=True))
     scored_docs.sort(key=lambda x: float(x[1]), reverse=True)
 
     top_docs = scored_docs[: settings.rerank_top_k]

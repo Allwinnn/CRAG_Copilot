@@ -1,11 +1,14 @@
 import asyncio
 import json
+import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from database import get_db
 from ingestion.security import validate_connector_host
 from vectorstore.chroma import get_vectorstore, reset_vectorstore_cache
+
+logger = logging.getLogger(__name__)
 
 
 async def test_connection(connector_type: str, config: dict) -> dict:
@@ -13,12 +16,14 @@ async def test_connection(connector_type: str, config: dict) -> dict:
     if connector_type == "chroma_remote":
         try:
             import chromadb
+
             host = validate_connector_host(config.get("host", "localhost"))
             port = int(config.get("port", 8000))
             client = await asyncio.to_thread(chromadb.HttpClient, host=host, port=port)
             await asyncio.to_thread(client.heartbeat)
             return {"ok": True, "message": "Connected successfully"}
-        except Exception as e:
+        except (OSError, ValueError, TimeoutError, RuntimeError) as e:
+            logger.warning("Remote Chroma connection test failed: %s", e)
             return {"ok": False, "message": str(e)}
     return {"ok": False, "message": f"Unknown connector type: {connector_type}"}
 
@@ -51,8 +56,9 @@ async def sync_connector(connector_id: str):
             )
             await db.commit()
 
-        import chromadb
         from langchain_core.documents import Document
+
+        import chromadb
 
         host = validate_connector_host(config.get("host", "localhost"))
         port = int(config.get("port", 8000))
@@ -69,13 +75,13 @@ async def sync_connector(connector_id: str):
             async with get_db() as db:
                 await db.execute(
                     "UPDATE connectors SET status = ?, document_count = 0, last_synced = ? WHERE id = ?",
-                    ("connected", datetime.now(timezone.utc).isoformat(), connector_id),
+                    ("connected", datetime.now(UTC).isoformat(), connector_id),
                 )
                 await db.commit()
             return
 
         lc_docs = []
-        for doc_text, meta in zip(documents, metadatas):
+        for doc_text, meta in zip(documents, metadatas, strict=False):
             if doc_text:
                 m = meta or {}
                 m["doc_id"] = f"connector-{connector_id}"
@@ -90,7 +96,7 @@ async def sync_connector(connector_id: str):
         async with get_db() as db:
             await db.execute(
                 "UPDATE connectors SET status = ?, document_count = ?, last_synced = ? WHERE id = ?",
-                ("connected", len(lc_docs), datetime.now(timezone.utc).isoformat(), connector_id),
+                ("connected", len(lc_docs), datetime.now(UTC).isoformat(), connector_id),
             )
             await db.commit()
 

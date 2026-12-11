@@ -1,8 +1,10 @@
-from contextlib import asynccontextmanager
-from datetime import datetime, timezone
 import json
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
+
 import aiosqlite
+
 from config import settings
 
 DB_PATH = settings.sqlite_db_path
@@ -101,17 +103,18 @@ async def init_db():
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     async with aiosqlite.connect(DB_PATH) as db:
         await db.executescript(SCHEMA)
-        # Safe column additions for existing DBs
+        # Safe column additions for existing DBs without swallow-all except blocks
+        cursor = await db.execute("PRAGMA table_info(documents)")
+        doc_cols = {row[1] for row in await cursor.fetchall()}
         for col_name, col_def in _DOCUMENTS_MIGRATIONS:
-            try:
+            if col_name not in doc_cols:
                 await db.execute(f"ALTER TABLE documents ADD COLUMN {col_name} {col_def}")
-            except Exception:
-                pass  # Column already exists
+
+        cursor = await db.execute("PRAGMA table_info(messages)")
+        msg_cols = {row[1] for row in await cursor.fetchall()}
         for col_name, col_def in _MESSAGES_MIGRATIONS:
-            try:
+            if col_name not in msg_cols:
                 await db.execute(f"ALTER TABLE messages ADD COLUMN {col_name} {col_def}")
-            except Exception:
-                pass  # Column already exists
         await db.execute("PRAGMA journal_mode=WAL")
         await db.execute("PRAGMA foreign_keys=ON")
         await db.commit()
@@ -146,7 +149,7 @@ async def save_persisted_settings(updates: dict):
     if not to_save:
         return
 
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     async with get_db() as db:
         for key, value in to_save.items():
             await db.execute(

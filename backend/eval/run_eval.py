@@ -6,18 +6,18 @@ Usage:
 
 import argparse
 import json
-from pathlib import Path
 import sys
 import time
 import zlib
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import chromadb
 from langchain_community.retrievers import BM25Retriever
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 
+import chromadb
 from rag.retrieval import reciprocal_rank_fusion
 
 
@@ -81,7 +81,7 @@ def evaluate_modes(dataset_path: Path, top_k: int = 5, with_rerank: bool = False
         q_vec = embedder.embed_query(query)
         res = collection.query(query_embeddings=[q_vec], n_results=10)
         out: list[Document] = []
-        for text, meta, dist in zip(res["documents"][0], res["metadatas"][0], res["distances"][0]):
+        for text, meta, dist in zip(res["documents"][0], res["metadatas"][0], res["distances"][0], strict=True):
             m = dict(meta)
             m["vector_score"] = max(0.0, 1.0 - float(dist))
             m["relevance_score"] = m["vector_score"]

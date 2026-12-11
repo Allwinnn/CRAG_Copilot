@@ -1,15 +1,25 @@
 import asyncio
+import contextlib
 import os
 import tempfile
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
 from config import settings
 from database import get_db
-from ingestion.processor import process_document_async, process_url_async, spawn_background_task
-from ingestion.security import SUPPORTED_EXTENSIONS, require_api_key, validate_external_url
+from ingestion.processor import (
+    process_document_async,
+    process_url_async,
+    spawn_background_task,
+)
+from ingestion.security import (
+    SUPPORTED_EXTENSIONS,
+    require_api_key,
+    validate_external_url,
+)
 from models.schemas import DocumentOut, URLIngestRequest
 from vectorstore.chroma import delete_document_vectors
 
@@ -38,34 +48,28 @@ async def _save_upload_stream(file: UploadFile, suffix: str) -> tuple[str, int]:
     """Stream upload to a temp file in chunks, enforcing max_upload_size_mb."""
     max_bytes = settings.max_upload_size_mb * 1024 * 1024
     total_bytes = 0
-    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
-    tmp_path = tmp.name
+    tmp_path = ""
     try:
-        while chunk := await file.read(_UPLOAD_CHUNK_SIZE):
-            total_bytes += len(chunk)
-            if total_bytes > max_bytes:
-                tmp.close()
-                os.unlink(tmp_path)
-                raise HTTPException(
-                    status_code=413,
-                    detail=f"File '{file.filename}' exceeds maximum size of {settings.max_upload_size_mb} MB",
-                )
-            tmp.write(chunk)
-        tmp.close()
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            tmp_path = tmp.name
+            while chunk := await file.read(_UPLOAD_CHUNK_SIZE):
+                total_bytes += len(chunk)
+                if total_bytes > max_bytes:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"File '{file.filename}' exceeds maximum size of {settings.max_upload_size_mb} MB",
+                    )
+                tmp.write(chunk)
         return tmp_path, total_bytes
-    except HTTPException:
-        raise
     except Exception:
-        tmp.close()
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
+        if tmp_path:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_path)
         raise
 
 
 @router.post("/documents/upload", response_model=list[DocumentOut], dependencies=[Depends(require_api_key)])
-async def upload_documents(files: list[UploadFile] = File(...)):
+async def upload_documents(files: Annotated[list[UploadFile], File()]):
     for file in files:
         suffix = os.path.splitext(file.filename or "")[1].lower()
         if suffix not in SUPPORTED_EXTENSIONS:
@@ -83,7 +87,7 @@ async def upload_documents(files: list[UploadFile] = File(...)):
             suffix = os.path.splitext(file.filename or "")[1].lower()
             tmp_path, total_bytes = await _save_upload_stream(file, suffix)
 
-            now = datetime.now(timezone.utc).isoformat()
+            now = datetime.now(UTC).isoformat()
             await db.execute(
                 """INSERT INTO documents
                    (id, filename, file_type, file_size, chunk_count, status, source_type, progress, created_at)
@@ -119,10 +123,10 @@ async def ingest_url(request: URLIngestRequest):
     try:
         safe_url = validate_external_url(request.url)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     doc_id = str(uuid.uuid4())
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
 
     async with get_db() as db:
         await db.execute(

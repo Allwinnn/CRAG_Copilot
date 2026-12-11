@@ -1,8 +1,8 @@
 import json
 import logging
 import uuid
-from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from contextlib import asynccontextmanager, suppress
+from datetime import UTC, datetime
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,7 +11,8 @@ from config import settings
 from database import get_db, init_db, load_persisted_settings
 from ingestion.processor import get_progress_channel, remove_progress_channel
 from rag.engine import rag_engine
-from routers import chat, connectors, conversations, documents, settings as settings_router
+from routers import chat, connectors, conversations, documents
+from routers import settings as settings_router
 
 logger = logging.getLogger(__name__)
 
@@ -59,10 +60,8 @@ async def websocket_ingest(websocket: WebSocket, doc_id: str):
         pass
     finally:
         remove_progress_channel(doc_id)
-        try:
+        with suppress(RuntimeError, WebSocketDisconnect):
             await websocket.close()
-        except Exception:
-            pass
 
 
 def _derive_title(question: str) -> str:
@@ -79,7 +78,7 @@ async def websocket_chat(websocket: WebSocket, conversation_id: str):
         while True:
             data = await websocket.receive_json()
             question = str(data.get("message", ""))
-            now = datetime.now(timezone.utc).isoformat()
+            now = datetime.now(UTC).isoformat()
             user_msg_id = str(uuid.uuid4())
             updated_title: str | None = None
 
@@ -140,7 +139,7 @@ async def websocket_chat(websocket: WebSocket, conversation_id: str):
 
             async with get_db() as db:
                 assistant_msg_id = str(uuid.uuid4())
-                done_now = datetime.now(timezone.utc).isoformat()
+                done_now = datetime.now(UTC).isoformat()
                 await db.execute(
                     "INSERT INTO messages (id, conversation_id, role, content, sources, timings, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (

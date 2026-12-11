@@ -4,8 +4,9 @@ os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
 from langchain_groq import ChatGroq
 from langchain_huggingface import HuggingFaceEmbeddings
-from providers.base import LLMProvider, EmbeddingProvider
+
 from config import settings
+from providers.base import EmbeddingProvider, LLMProvider
 
 _cached_embeddings = None
 

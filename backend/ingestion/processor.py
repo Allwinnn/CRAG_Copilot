@@ -1,9 +1,16 @@
 import asyncio
+import contextlib
+import logging
+import os
 import uuid
+
 from langchain_core.documents import Document
+
 from database import get_db
 from rag.chunking import chunk_documents
 from vectorstore.chroma import get_vectorstore, reset_vectorstore_cache
+
+logger = logging.getLogger(__name__)
 
 # Progress channels for WebSocket streaming (single-worker in-memory; swap for Redis pub/sub in multi-worker prod)
 _progress_channels: dict[str, asyncio.Queue] = {}
@@ -92,14 +99,12 @@ async def process_document_async(doc_id: str, file_path: str, filename: str, fil
         await _push(doc_id, "complete", 100, f"Done — {len(chunks)} chunks")
 
     except Exception as exc:
+        logger.exception("Document processing failed for doc_id=%s", doc_id)
         await _update_doc(doc_id, status="failed", error_message=str(exc))
         await _push(doc_id, "error", 0, error=str(exc))
     finally:
-        import os
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(file_path)
-        except OSError:
-            pass
         # Sentinel to close WebSocket listener
         queue = get_progress_channel(doc_id)
         await queue.put(None)
@@ -141,6 +146,7 @@ async def process_url_async(doc_id: str, url: str, deep_crawl: bool = False):
         await _push(doc_id, "complete", 100, f"Done — {len(chunks)} chunks")
 
     except Exception as exc:
+        logger.exception("URL processing failed for doc_id=%s url=%s", doc_id, url)
         await _update_doc(doc_id, status="failed", error_message=str(exc))
         await _push(doc_id, "error", 0, error=str(exc))
     finally:

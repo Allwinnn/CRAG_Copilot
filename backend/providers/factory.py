@@ -1,9 +1,9 @@
-from providers.base import LLMProvider, EmbeddingProvider
-from providers.openai_provider import OpenAILLMProvider, OpenAIEmbeddingProvider
-from providers.gemini_provider import GeminiLLMProvider, GeminiEmbeddingProvider
-from providers.groq_provider import GroqLLMProvider, GroqEmbeddingProvider
-from providers.ollama_provider import OllamaLLMProvider, OllamaEmbeddingProvider
 from config import settings
+from providers.base import EmbeddingProvider, LLMProvider
+from providers.gemini_provider import GeminiEmbeddingProvider, GeminiLLMProvider
+from providers.groq_provider import GroqEmbeddingProvider, GroqLLMProvider
+from providers.ollama_provider import OllamaEmbeddingProvider, OllamaLLMProvider
+from providers.openai_provider import OpenAIEmbeddingProvider, OpenAILLMProvider
 
 _PROVIDERS = {
     "ollama": (OllamaLLMProvider, OllamaEmbeddingProvider),

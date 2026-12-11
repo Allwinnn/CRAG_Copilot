@@ -1,6 +1,7 @@
 from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
-from providers.base import LLMProvider, EmbeddingProvider
+
 from config import settings
+from providers.base import EmbeddingProvider, LLMProvider
 
 
 class GeminiLLMProvider(LLMProvider):

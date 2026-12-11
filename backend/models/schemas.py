@@ -1,17 +1,16 @@
+from enum import StrEnum
+
 from pydantic import BaseModel
-from typing import Optional
-from datetime import datetime
-from enum import Enum
 
 
 class ChatRequest(BaseModel):
     message: str
-    conversation_id: Optional[str] = None
+    conversation_id: str | None = None
 
 
 class Source(BaseModel):
     doc_name: str
-    page: Optional[int] = None
+    page: int | None = None
     chunk_text: str
     relevance_score: float
 
@@ -29,19 +28,19 @@ class ChatResponse(BaseModel):
     message: str
     sources: list[Source]
     conversation_id: str
-    timings: Optional[TelemetryTimings] = None
+    timings: TelemetryTimings | None = None
 
 
 class DocumentOut(BaseModel):
     id: str
     filename: str
     file_type: str
-    file_size: Optional[int]
-    chunk_count: Optional[int]
+    file_size: int | None
+    chunk_count: int | None
     status: str = "completed"
     source_type: str = "file"
-    error_message: Optional[str] = None
-    source_url: Optional[str] = None
+    error_message: str | None = None
+    source_url: str | None = None
     progress: int = 100
     created_at: str
 
@@ -54,11 +53,11 @@ class URLIngestRequest(BaseModel):
 class IngestionEvent(BaseModel):
     stage: str
     progress: int
-    detail: Optional[str] = None
-    error: Optional[str] = None
+    detail: str | None = None
+    error: str | None = None
 
 
-class ConnectorType(str, Enum):
+class ConnectorType(StrEnum):
     chroma_remote = "chroma_remote"
 
 
@@ -74,7 +73,7 @@ class ConnectorOut(BaseModel):
     type: str
     status: str
     document_count: int
-    last_synced: Optional[str] = None
+    last_synced: str | None = None
     created_at: str
 
 
@@ -93,8 +92,8 @@ class MessageOut(BaseModel):
     id: str
     role: str
     content: str
-    sources: Optional[list[Source]] = None
-    timings: Optional[TelemetryTimings] = None
+    sources: list[Source] | None = None
+    timings: TelemetryTimings | None = None
     created_at: str
 
 
@@ -128,24 +127,24 @@ class SettingsOut(BaseModel):
 
 
 class SettingsUpdate(BaseModel):
-    llm_provider: Optional[str] = None
-    ollama_base_url: Optional[str] = None
-    ollama_model: Optional[str] = None
-    openai_api_key: Optional[str] = None
-    groq_api_key: Optional[str] = None
-    google_api_key: Optional[str] = None
-    openai_model: Optional[str] = None
-    groq_model: Optional[str] = None
-    gemini_model: Optional[str] = None
-    chunk_size: Optional[int] = None
-    chunk_overlap: Optional[int] = None
-    retrieval_top_k: Optional[int] = None
-    rerank_top_k: Optional[int] = None
-    bm25_weight: Optional[float] = None
-    vector_weight: Optional[float] = None
-    use_hybrid_search: Optional[bool] = None
-    use_multi_query: Optional[bool] = None
-    use_hyde: Optional[bool] = None
-    use_reranking: Optional[bool] = None
-    use_llm_grader: Optional[bool] = None
-    use_answer_check: Optional[bool] = None
+    llm_provider: str | None = None
+    ollama_base_url: str | None = None
+    ollama_model: str | None = None
+    openai_api_key: str | None = None
+    groq_api_key: str | None = None
+    google_api_key: str | None = None
+    openai_model: str | None = None
+    groq_model: str | None = None
+    gemini_model: str | None = None
+    chunk_size: int | None = None
+    chunk_overlap: int | None = None
+    retrieval_top_k: int | None = None
+    rerank_top_k: int | None = None
+    bm25_weight: float | None = None
+    vector_weight: float | None = None
+    use_hybrid_search: bool | None = None
+    use_multi_query: bool | None = None
+    use_hyde: bool | None = None
+    use_reranking: bool | None = None
+    use_llm_grader: bool | None = None
+    use_answer_check: bool | None = None

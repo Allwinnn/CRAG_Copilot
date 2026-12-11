@@ -19,7 +19,12 @@ from rag.prompts import (
     REWRITE_QUERY_PROMPT,
 )
 from rag.reranking import rerank_documents
-from rag.retrieval import get_hybrid_retriever, hyde_retrieve, multi_query_retrieve, vector_retrieve
+from rag.retrieval import (
+    get_hybrid_retriever,
+    hyde_retrieve,
+    multi_query_retrieve,
+    vector_retrieve,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -151,7 +156,7 @@ async def grade_documents(state: RAGState) -> dict[str, Any]:
         checks = await asyncio.gather(
             *(_llm_grade_chunk(state["active_query"], doc) for doc in filtered)
         )
-        filtered = [doc for doc, keep in zip(filtered, checks) if keep]
+        filtered = [doc for doc, keep in zip(filtered, checks, strict=True) if keep]
 
     if filtered:
         filtered = await asyncio.to_thread(remove_redundant, filtered)

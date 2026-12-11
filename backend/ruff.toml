@@ -1,0 +1,12 @@
+target-version = "py312"
+line-length = 120
+
+[lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["E501"]
+
+[lint.per-file-ignores]
+"eval/run_eval.py" = ["E402"]
+"providers/groq_provider.py" = ["E402"]
+"providers/ollama_provider.py" = ["E402"]
+"tests/test_smoke.py" = ["E402"]

@@ -1,5 +1,5 @@
 import threading
-from typing import Any, Optional
+from typing import Any
 
 from langchain_community.retrievers import BM25Retriever
 from langchain_core.callbacks import CallbackManagerForRetrieverRun
@@ -14,7 +14,7 @@ from rag.prompts import HYDE_PROMPT, MULTI_QUERY_PROMPT
 from vectorstore.chroma import get_collection_name, get_vectorstore
 
 _bm25_lock = threading.Lock()
-_cached_bm25: dict[str, Optional[BM25Retriever]] = {}
+_cached_bm25: dict[str, BM25Retriever | None] = {}
 
 
 def invalidate_bm25_cache():
@@ -49,7 +49,7 @@ def reciprocal_rank_fusion(
     scores: dict[str, float] = {}
     doc_map: dict[str, Document] = {}
 
-    for docs, weight in zip(ranked_lists, weights):
+    for docs, weight in zip(ranked_lists, weights, strict=True):
         for rank, doc in enumerate(docs):
             key = str(doc.metadata.get("chunk_id") or doc.page_content[:200])
             if key not in doc_map:
@@ -77,7 +77,7 @@ class HybridRRFRetriever(BaseRetriever):
     """Hybrid retriever combining ChromaDB vector search and cached BM25 via RRF."""
 
     vectorstore: Any
-    bm25_retriever: Optional[BM25Retriever] = None
+    bm25_retriever: BM25Retriever | None = None
     bm25_weight: float = 0.4
     vector_weight: float = 0.6
     top_k: int = 10
@@ -110,18 +110,18 @@ class HybridRRFRetriever(BaseRetriever):
         )
 
 
-def _get_cached_bm25(vectorstore: Any, collection_name: str) -> Optional[BM25Retriever]:
+def _get_cached_bm25(vectorstore: Any, collection_name: str) -> BM25Retriever | None:
     with _bm25_lock:
         if collection_name in _cached_bm25:
             return _cached_bm25[collection_name]
 
     all_docs = vectorstore.get()
-    bm25_retriever: Optional[BM25Retriever] = None
+    bm25_retriever: BM25Retriever | None = None
 
     if all_docs and all_docs.get("documents"):
         docs_for_bm25 = []
         metadatas = all_docs.get("metadatas") or [{}] * len(all_docs["documents"])
-        for doc_text, metadata in zip(all_docs["documents"], metadatas):
+        for doc_text, metadata in zip(all_docs["documents"], metadatas, strict=False):
             if doc_text:
                 docs_for_bm25.append(Document(page_content=doc_text, metadata=metadata or {}))
         if docs_for_bm25:

@@ -1,6 +1,6 @@
 import json
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from langchain_community.document_loaders import CSVLoader, PyPDFLoader, WebBaseLoader
 from langchain_core.documents import Document
@@ -137,7 +137,9 @@ def load_url(url: str) -> list[Document]:
 
 
 def load_url_recursive(url: str, max_depth: int = 2) -> list[Document]:
-    from langchain_community.document_loaders.recursive_url_loader import RecursiveUrlLoader
+    from langchain_community.document_loaders.recursive_url_loader import (
+        RecursiveUrlLoader,
+    )
 
     safe_url = validate_external_url(url)
     loader = RecursiveUrlLoader(

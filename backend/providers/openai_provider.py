@@ -1,6 +1,7 @@
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
-from providers.base import LLMProvider, EmbeddingProvider
+
 from config import settings
+from providers.base import EmbeddingProvider, LLMProvider
 
 
 class OpenAILLMProvider(LLMProvider):

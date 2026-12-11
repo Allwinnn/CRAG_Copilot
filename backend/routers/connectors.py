@@ -1,6 +1,6 @@
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -28,7 +28,7 @@ def _connector_from_row(row) -> ConnectorOut:
 @router.post("/connectors", response_model=ConnectorOut, dependencies=[Depends(require_api_key)])
 async def create_connector(data: ConnectorCreate):
     connector_id = str(uuid.uuid4())
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     async with get_db() as db:
         await db.execute(
             """INSERT INTO connectors (id, name, type, config, status, document_count, created_at)
