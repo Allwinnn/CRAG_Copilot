@@ -1,8 +1,8 @@
 import re
 
+import chromadb
 from langchain_chroma import Chroma
 
-import chromadb
 from config import settings
 from providers.factory import get_embeddings
 

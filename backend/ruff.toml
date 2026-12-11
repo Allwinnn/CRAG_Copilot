@@ -5,6 +5,22 @@ line-length = 120
 select = ["E", "F", "I", "UP", "B", "SIM"]
 ignore = ["E501"]
 
+[lint.isort]
+known-first-party = [
+    "config",
+    "database",
+    "eval",
+    "ingestion",
+    "main",
+    "models",
+    "providers",
+    "rag",
+    "routers",
+    "tests",
+    "vectorstore",
+]
+known-third-party = ["chromadb"]
+
 [lint.per-file-ignores]
 "eval/run_eval.py" = ["E402"]
 "providers/groq_provider.py" = ["E402"]

@@ -56,9 +56,8 @@ async def sync_connector(connector_id: str):
             )
             await db.commit()
 
-        from langchain_core.documents import Document
-
         import chromadb
+        from langchain_core.documents import Document
 
         host = validate_connector_host(config.get("host", "localhost"))
         port = int(config.get("port", 8000))
